@@ -1,0 +1,1760 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="単語帳">
+  <title>単語帳</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #181b22;
+      --surface-hover: #20242e;
+      --border: #2a2f3a;
+      --text: #f1f3f7;
+      --muted: #8b93a5;
+      --ok: #3fb68b;
+      --ok-bg: #13221c;
+      --ok-border: #265947;
+      --ng: #e06c75;
+      --ng-bg: #261618;
+      --ng-border: #632f35;
+      --accent: #f1f3f7;
+      --radius: 14px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+      overscroll-behavior: none;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+
+    input, textarea {
+      font: inherit;
+      font-size: 16px;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      width: 100%;
+      outline: none;
+    }
+
+    input:focus, textarea:focus {
+      border-color: #5c667d;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Home View */
+    #homeView {
+      min-height: 100vh;
+      min-height: 100dvh;
+      max-width: 600px;
+      margin: 0 auto;
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));
+    }
+
+    .home-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+      gap: 8px;
+    }
+
+    .home-title {
+      font-size: 22px;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: 0.02em;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      padding: 8px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .btn:active {
+      background: var(--surface-hover);
+    }
+
+    .btn-primary {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .btn-primary:active {
+      opacity: 0.85;
+      background: var(--text);
+    }
+
+    .btn-danger {
+      color: var(--ng);
+      border-color: var(--ng-border);
+    }
+
+    .deck-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .deck-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    .deck-header {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px;
+      text-align: left;
+      gap: 12px;
+    }
+
+    .deck-header:active {
+      background: var(--surface-hover);
+    }
+
+    .deck-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .deck-name {
+      font-size: 16px;
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .deck-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .chevron {
+      width: 18px;
+      height: 18px;
+      color: var(--muted);
+      transition: transform 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .deck-card.open .chevron {
+      transform: rotate(90deg);
+    }
+
+    .deck-body {
+      display: none;
+      border-top: 1px solid var(--border);
+      padding: 12px;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .deck-card.open .deck-body {
+      display: flex;
+    }
+
+    .round-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 13px 14px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      text-align: left;
+      gap: 10px;
+    }
+
+    .round-btn:active {
+      background: var(--surface-hover);
+    }
+
+    .round-label {
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .round-count {
+      font-size: 13px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .deck-empty {
+      font-size: 13px;
+      color: var(--muted);
+      padding: 8px 4px;
+      text-align: center;
+    }
+
+    .deck-tools {
+      display: flex;
+      justify-content: flex-end;
+      gap: 14px;
+      padding: 6px 4px 2px;
+      border-top: 1px solid rgba(42, 47, 58, 0.6);
+      margin-top: 4px;
+    }
+
+    .link-btn {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 4px 2px;
+    }
+
+    .link-btn:active {
+      color: var(--text);
+    }
+
+    .link-btn.danger {
+      color: var(--ng);
+    }
+
+    /* Study View */
+    #studyView {
+      position: fixed;
+      inset: 0;
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      overflow: hidden;
+      padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .study-header {
+      height: 54px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      gap: 8px;
+    }
+
+    .study-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      font-size: 14px;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .back-btn:active {
+      background: var(--surface);
+    }
+
+    .study-progress {
+      font-size: 13px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .volume-control {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .mute-btn {
+      width: 32px;
+      height: 32px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      color: var(--text);
+    }
+
+    .mute-btn:active {
+      background: var(--surface);
+    }
+
+    .volume-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 78px;
+      height: 4px;
+      background: var(--border);
+      border-radius: 999px;
+      padding: 0;
+      border: none;
+      outline: none;
+    }
+
+    .volume-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--text);
+      cursor: pointer;
+    }
+
+    .volume-slider::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--text);
+      border: none;
+      cursor: pointer;
+    }
+
+    .study-subtitle {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding: 10px 16px 0;
+      flex-shrink: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Top answer banner (fixed height so card does not jump) */
+    .answer-slot {
+      padding: 12px 20px 0;
+      min-height: 92px;
+      max-width: 460px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      align-items: stretch;
+      flex-shrink: 0;
+    }
+
+    .answer-banner {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 3px;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+
+    .answer-banner.visible {
+      opacity: 1;
+    }
+
+    .answer-banner.left {
+      border-left-color: var(--ok);
+    }
+
+    .answer-banner.right {
+      border-left-color: var(--ng);
+    }
+
+    .answer-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .answer-en {
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .answer-tag.left {
+      color: var(--ok);
+    }
+
+    .answer-tag.right {
+      color: var(--ng);
+    }
+
+    .answer-ja {
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1.3;
+      word-break: break-word;
+    }
+
+    /* Center swipe stage */
+    .study-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px 24px;
+      width: 100%;
+      max-width: 460px;
+      margin: 0 auto;
+    }
+
+    .card-frame {
+      position: relative;
+      width: 100%;
+      height: 250px;
+    }
+
+    .peek-layer {
+      position: absolute;
+      inset: 0;
+      border-radius: 18px;
+      display: flex;
+      align-items: center;
+      padding: 20px;
+      pointer-events: none;
+      z-index: 1;
+      opacity: 0;
+      overflow: hidden;
+    }
+
+    .peek-left {
+      justify-content: flex-start;
+      text-align: left;
+      background: var(--ng-bg);
+      border: 1px solid var(--ng-border);
+    }
+
+    .peek-left-text {
+      font-size: 20px;
+      font-weight: 700;
+      color: #f8d2d5;
+      line-height: 1.35;
+      word-break: break-word;
+      max-width: 100%;
+    }
+
+    .peek-right {
+      justify-content: flex-end;
+      text-align: right;
+      background: var(--ok-bg);
+      border: 1px solid var(--ok-border);
+    }
+
+    .peek-right-text {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ok);
+    }
+
+    .word-card {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 24px;
+      touch-action: none;
+      cursor: grab;
+      will-change: transform;
+    }
+
+    .word-card:active {
+      cursor: grabbing;
+    }
+
+    .word-card.tint-left {
+      border-color: var(--ok-border);
+    }
+
+    .word-card.tint-right {
+      border-color: var(--ng-border);
+    }
+
+    .word-text {
+      font-size: clamp(26px, 7.5vw, 38px);
+      font-weight: 700;
+      text-align: center;
+      line-height: 1.25;
+      word-break: break-word;
+      letter-spacing: 0.01em;
+    }
+
+    .word-text.pop {
+      animation: wordPop 0.16s ease-out;
+    }
+
+    @keyframes wordPop {
+      from {
+        opacity: 0.25;
+        transform: scale(0.95);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    .replay-btn {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+    }
+
+    .replay-btn:active {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .done-card {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      text-align: center;
+    }
+
+    .done-title {
+      font-size: 20px;
+      font-weight: 700;
+    }
+
+    .done-stats {
+      font-size: 14px;
+      color: var(--muted);
+      display: flex;
+      gap: 16px;
+    }
+
+    .done-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 100%;
+      max-width: 240px;
+      margin-top: 4px;
+    }
+
+    .swipe-hints {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      margin-top: 16px;
+      font-size: 12px;
+      color: var(--muted);
+      padding: 0 4px;
+    }
+
+    .study-footer {
+      padding: 8px 20px 18px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      flex-shrink: 0;
+      min-height: 52px;
+    }
+
+    .undo-btn {
+      font-size: 13px;
+      color: var(--muted);
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+
+    .undo-btn:disabled {
+      opacity: 0.35;
+      pointer-events: none;
+    }
+
+    .undo-btn:active {
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: rgba(0, 0, 0, 0.72);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    @media (min-width: 560px) {
+      .modal-backdrop {
+        align-items: center;
+      }
+    }
+
+    .modal {
+      width: 100%;
+      max-width: 520px;
+      max-height: 86vh;
+      max-height: 86dvh;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .modal-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0;
+    }
+
+    .modal-body {
+      padding: 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .field-label {
+      font-size: 12px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .inline-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    .word-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .word-item-main {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .word-item-en {
+      font-size: 14px;
+      font-weight: 600;
+      word-break: break-word;
+    }
+
+    .word-item-ja {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 2px;
+      word-break: break-word;
+    }
+
+    .word-item-side {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .word-status {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+    }
+
+    .note {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Home View -->
+  <div id="homeView">
+    <header class="home-header">
+      <h1 class="home-title">単語帳</h1>
+      <div class="header-actions">
+        <button class="btn" id="openBackupBtn" type="button">データ</button>
+        <button class="btn btn-primary" id="openAddDeckBtn" type="button">+ ファイル</button>
+      </div>
+    </header>
+    <main class="deck-list" id="deckList"></main>
+  </div>
+
+  <!-- Study View -->
+  <div id="studyView" class="hidden">
+    <header class="study-header">
+      <div class="study-left">
+        <button class="back-btn" id="backHomeBtn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          <span>戻る</span>
+        </button>
+        <span class="study-progress" id="studyProgress"></span>
+      </div>
+      <div class="volume-control">
+        <button class="mute-btn" id="muteBtn" type="button" aria-label="音量切替"></button>
+        <input class="volume-slider" id="volumeSlider" type="range" min="0" max="1" step="0.05" aria-label="音量">
+      </div>
+    </header>
+
+    <div class="study-subtitle" id="studySubtitle"></div>
+
+    <div class="answer-slot">
+      <div class="answer-banner" id="answerBanner">
+        <div class="answer-top-row">
+          <span class="answer-en" id="answerEn"></span>
+          <span class="answer-tag" id="answerTag"></span>
+        </div>
+        <div class="answer-ja" id="answerJa"></div>
+      </div>
+    </div>
+
+    <div class="study-stage">
+      <div class="card-frame" id="cardFrame">
+        <div class="peek-layer peek-left" id="peekLeft">
+          <div class="peek-left-text" id="peekLeftText"></div>
+        </div>
+        <div class="peek-layer peek-right" id="peekRight">
+          <div class="peek-right-text">わかった</div>
+        </div>
+
+        <div class="word-card" id="activeCard">
+          <div class="word-text" id="wordText"></div>
+          <button class="replay-btn" id="replayBtn" type="button" aria-label="音声を再生">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          </button>
+        </div>
+
+        <div class="done-card hidden" id="doneCard">
+          <div class="done-title">この枠は終了</div>
+          <div class="done-stats" id="doneStats"></div>
+          <div class="done-actions">
+            <button class="btn btn-primary hidden" id="nextRoundBtn" type="button"></button>
+            <button class="btn" id="doneBackBtn" type="button">一覧に戻る</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="swipe-hints" id="swipeHints">
+        <span>← わかった</span>
+        <span>わからなかった →</span>
+      </div>
+    </div>
+
+    <footer class="study-footer">
+      <button class="undo-btn" id="undoBtn" type="button" disabled>一つ戻す</button>
+    </footer>
+  </div>
+
+  <!-- Add Deck Modal -->
+  <div class="modal-backdrop hidden" id="addDeckModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title">ファイルを追加</h2>
+        <button class="link-btn" data-close="addDeckModal" type="button">閉じる</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label" for="newDeckName">ファイル名</label>
+          <input id="newDeckName" type="text" placeholder="例: TOEIC 頻出動詞">
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="newDeckBulk">初期単語（任意・1行に「英単語,意味」またはタブ区切り）</label>
+          <textarea id="newDeckBulk" rows="4" placeholder="implement,実施する&#10;budget,予算"></textarea>
+        </div>
+        <button class="btn btn-primary" id="createDeckBtn" type="button">作成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manage Deck Modal -->
+  <div class="modal-backdrop hidden" id="manageModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title" id="manageTitle">単語を管理</h2>
+        <button class="link-btn" data-close="manageModal" type="button">閉じる</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label" for="editDeckName">ファイル名</label>
+          <div class="inline-row">
+            <input id="editDeckName" type="text">
+            <button class="btn" id="saveDeckNameBtn" type="button">保存</button>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field-group">
+          <div class="field-label">単語を1件追加</div>
+          <input id="addWordEn" type="text" placeholder="英単語・熟語">
+          <input id="addWordJa" type="text" placeholder="日本語訳">
+          <button class="btn btn-primary" id="addSingleWordBtn" type="button">追加</button>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="bulkWordsInput">一括追加（1行に「英単語,意味」またはタブ区切り）</label>
+          <textarea id="bulkWordsInput" rows="4" placeholder="available,利用できる、手に入る&#10;confirm,確認する"></textarea>
+          <button class="btn" id="addBulkWordsBtn" type="button">まとめて追加</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field-group">
+          <div class="field-label" id="wordListLabel">登録単語</div>
+          <div id="manageWordList" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Backup Modal -->
+  <div class="modal-backdrop hidden" id="backupModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title">データのバックアップ</h2>
+        <button class="link-btn" data-close="backupModal" type="button">閉じる</button>
+      </div>
+      <div class="modal-body">
+        <p class="note">学習データはブラウザ内（localStorage）に保存されます。履歴削除や機種変更に備えてJSONファイルで保存・復元できます。</p>
+        <button class="btn btn-primary" id="exportBtn" type="button">JSONを書き出し</button>
+        <div class="field-group">
+          <label class="field-label" for="importFileInput">JSONから復元（現在の内容を上書き）</label>
+          <input id="importFileInput" type="file" accept="application/json,.json">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'vocab_flashcard_v1';
+
+    function uid() {
+      return Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function createDefaultState() {
+      const makeWords = (pairs) =>
+        pairs.map(([en, ja]) => ({ id: uid(), en, ja, round: 0, mastered: false }));
+
+      return {
+        settings: {
+          volume: 0.8,
+          muted: false
+        },
+        decks: [
+          {
+            id: uid(),
+            name: 'TOEIC 下級単語',
+            words: makeWords([
+              ['available', '利用できる、手に入る'],
+              ['schedule', '予定、スケジュール'],
+              ['customer', '顧客'],
+              ['confirm', '確認する'],
+              ['submit', '提出する'],
+              ['purchase', '購入する']
+            ])
+          },
+          {
+            id: uid(),
+            name: 'TOEIC 上級単語',
+            words: makeWords([
+              ['negotiate', '交渉する'],
+              ['reimburse', '払い戻す、精算する'],
+              ['accommodate', '収容する、要望に応じる'],
+              ['expedite', '迅速に進める'],
+              ['preliminary', '予備の、事前の'],
+              ['stipulate', '規定する、明記する']
+            ])
+          },
+          {
+            id: uid(),
+            name: '熟語',
+            words: makeWords([
+              ['look forward to', '〜を楽しみに待つ'],
+              ['carry out', '実行する、遂行する'],
+              ['turn down', '断る、却下する'],
+              ['in charge of', '〜を担当して'],
+              ['comply with', '〜に従う、遵守する'],
+              ['take advantage of', '〜を活用する']
+            ])
+          }
+        ]
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) {
+          const initial = createDefaultState();
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+          return initial;
+        }
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.decks)) throw new Error('invalid');
+        parsed.settings = parsed.settings || { volume: 0.8, muted: false };
+        return parsed;
+      } catch {
+        return createDefaultState();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch {
+        // ストレージ書き込み不可環境ではメモリ上で動作継続
+      }
+    }
+
+    function roundLabel(round) {
+      return round === 0 ? '未学習' : `${round}周目で答えられなかった単語`;
+    }
+
+    function parseBulkLines(text) {
+      const results = [];
+      const lines = text.split(/\r?\n/);
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        let idx = line.indexOf('\t');
+        let sepLen = 1;
+        if (idx === -1) idx = line.indexOf(',');
+        if (idx === -1) idx = line.indexOf('，');
+        if (idx === -1) {
+          idx = line.indexOf(' - ');
+          sepLen = 3;
+        }
+        if (idx === -1) continue;
+        const en = line.slice(0, idx).trim();
+        const ja = line.slice(idx + sepLen).trim();
+        if (en && ja) results.push({ en, ja });
+      }
+      return results;
+    }
+
+    let state = loadState();
+    const openDeckIds = new Set();
+    let managingDeckId = null;
+    let session = null;
+
+    // Elements
+    const homeView = document.getElementById('homeView');
+    const studyView = document.getElementById('studyView');
+    const deckList = document.getElementById('deckList');
+
+    const studyProgress = document.getElementById('studyProgress');
+    const studySubtitle = document.getElementById('studySubtitle');
+    const muteBtn = document.getElementById('muteBtn');
+    const volumeSlider = document.getElementById('volumeSlider');
+    const answerBanner = document.getElementById('answerBanner');
+    const answerEn = document.getElementById('answerEn');
+    const answerTag = document.getElementById('answerTag');
+    const answerJa = document.getElementById('answerJa');
+
+    const cardFrame = document.getElementById('cardFrame');
+    const activeCard = document.getElementById('activeCard');
+    const wordText = document.getElementById('wordText');
+    const peekLeft = document.getElementById('peekLeft');
+    const peekLeftText = document.getElementById('peekLeftText');
+    const peekRight = document.getElementById('peekRight');
+    const doneCard = document.getElementById('doneCard');
+    const doneStats = document.getElementById('doneStats');
+    const nextRoundBtn = document.getElementById('nextRoundBtn');
+    const swipeHints = document.getElementById('swipeHints');
+    const undoBtn = document.getElementById('undoBtn');
+
+    // Speech
+    function getEnglishVoice() {
+      if (!('speechSynthesis' in window)) return null;
+      const voices = speechSynthesis.getVoices();
+      return (
+        voices.find((v) => v.lang === 'en-US') ||
+        voices.find((v) => v.lang && v.lang.startsWith('en-')) ||
+        null
+      );
+    }
+
+    function speakText(text) {
+      if (!text || !('speechSynthesis' in window)) return;
+      if (state.settings.muted || state.settings.volume <= 0) {
+        if (speechSynthesis.speaking || speechSynthesis.pending) {
+          speechSynthesis.cancel();
+        }
+        return;
+      }
+      if (speechSynthesis.speaking || speechSynthesis.pending) {
+        speechSynthesis.cancel();
+      }
+      const utt = new SpeechSynthesisUtterance(text);
+      utt.lang = 'en-US';
+      const voice = getEnglishVoice();
+      if (voice) utt.voice = voice;
+      utt.volume = Math.max(0, Math.min(1, state.settings.volume));
+      utt.rate = 0.95;
+      speechSynthesis.speak(utt);
+    }
+
+    function renderVolumeUI() {
+      const vol = state.settings.muted ? 0 : state.settings.volume;
+      volumeSlider.value = String(vol);
+      if (vol <= 0) {
+        muteBtn.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+      } else {
+        muteBtn.innerHTML = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+      }
+    }
+
+    volumeSlider.addEventListener('input', () => {
+      const val = parseFloat(volumeSlider.value);
+      state.settings.volume = val > 0 ? val : state.settings.volume;
+      state.settings.muted = val <= 0;
+      if (val > 0) state.settings.volume = val;
+      saveState();
+      renderVolumeUI();
+    });
+
+    muteBtn.addEventListener('click', () => {
+      if (state.settings.muted || state.settings.volume <= 0) {
+        state.settings.muted = false;
+        if (state.settings.volume <= 0) state.settings.volume = 0.8;
+      } else {
+        state.settings.muted = true;
+      }
+      saveState();
+      renderVolumeUI();
+      if (!state.settings.muted) {
+        const w = getCurrentWord();
+        if (w) speakText(w.en);
+      } else if ('speechSynthesis' in window) {
+        speechSynthesis.cancel();
+      }
+    });
+
+    // Home rendering
+    function getDeck(deckId) {
+      return state.decks.find((d) => d.id === deckId) || null;
+    }
+
+    function renderHome() {
+      if (state.decks.length === 0) {
+        deckList.innerHTML = '<div class="deck-empty">ファイルがありません。右上の「+ ファイル」から追加してください。</div>';
+        return;
+      }
+
+      deckList.innerHTML = state.decks.map((deck) => {
+        const isOpen = openDeckIds.has(deck.id);
+        const total = deck.words.length;
+        const mastered = deck.words.filter((w) => w.mastered).length;
+
+        const roundCounts = new Map();
+        for (const w of deck.words) {
+          if (w.mastered) continue;
+          const r = typeof w.round === 'number' ? w.round : 0;
+          roundCounts.set(r, (roundCounts.get(r) || 0) + 1);
+        }
+        const rounds = Array.from(roundCounts.keys()).sort((a, b) => a - b);
+
+        let bodyHtml = '';
+        if (total === 0) {
+          bodyHtml += '<div class="deck-empty">単語がありません</div>';
+        } else if (rounds.length === 0) {
+          bodyHtml += '<div class="deck-empty">全単語を習得済み</div>';
+        } else {
+          bodyHtml += rounds.map((r) => `
+            <button class="round-btn" type="button" data-action="study" data-deck="${escapeHtml(deck.id)}" data-round="${r}">
+              <span class="round-label">${escapeHtml(roundLabel(r))}</span>
+              <span class="round-count">${roundCounts.get(r)}語</span>
+            </button>
+          `).join('');
+        }
+
+        bodyHtml += `
+          <div class="deck-tools">
+            <button class="link-btn" type="button" data-action="manage" data-deck="${escapeHtml(deck.id)}">単語を追加・管理</button>
+            <button class="link-btn" type="button" data-action="reset" data-deck="${escapeHtml(deck.id)}">進捗リセット</button>
+            <button class="link-btn danger" type="button" data-action="delete" data-deck="${escapeHtml(deck.id)}">削除</button>
+          </div>
+        `;
+
+        return `
+          <section class="deck-card ${isOpen ? 'open' : ''}">
+            <button class="deck-header" type="button" data-action="toggle" data-deck="${escapeHtml(deck.id)}">
+              <div class="deck-info">
+                <div class="deck-name">${escapeHtml(deck.name)}</div>
+                <div class="deck-meta">${total === 0 ? '0語' : `習得 ${mastered} / ${total}語`}</div>
+              </div>
+              <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <div class="deck-body">${bodyHtml}</div>
+          </section>
+        `;
+      }).join('');
+    }
+
+    deckList.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const deckId = btn.dataset.deck;
+
+      if (action === 'toggle') {
+        if (openDeckIds.has(deckId)) openDeckIds.delete(deckId);
+        else openDeckIds.add(deckId);
+        renderHome();
+      } else if (action === 'study') {
+        const round = parseInt(btn.dataset.round, 10);
+        startStudy(deckId, round);
+      } else if (action === 'manage') {
+        openManageModal(deckId);
+      } else if (action === 'reset') {
+        const deck = getDeck(deckId);
+        if (!deck) return;
+        if (confirm(`「${deck.name}」の学習進捗をリセットして未学習に戻しますか？`)) {
+          for (const w of deck.words) {
+            w.round = 0;
+            w.mastered = false;
+          }
+          saveState();
+          renderHome();
+        }
+      } else if (action === 'delete') {
+        const deck = getDeck(deckId);
+        if (!deck) return;
+        if (confirm(`「${deck.name}」を削除しますか？`)) {
+          state.decks = state.decks.filter((d) => d.id !== deckId);
+          openDeckIds.delete(deckId);
+          saveState();
+          renderHome();
+        }
+      }
+    });
+
+    // Study session
+    function getCurrentWord() {
+      if (!session || session.index >= session.queue.length) return null;
+      const deck = getDeck(session.deckId);
+      if (!deck) return null;
+      const id = session.queue[session.index];
+      return deck.words.find((w) => w.id === id) || null;
+    }
+
+    function renderAnswerBanner() {
+      if (!session || !session.lastAnswer) {
+        answerBanner.classList.remove('visible', 'left', 'right');
+        answerEn.textContent = '';
+        answerTag.textContent = '';
+        answerJa.textContent = '';
+        answerTag.className = 'answer-tag';
+        return;
+      }
+      const { en, ja, direction } = session.lastAnswer;
+      answerEn.textContent = en;
+      answerJa.textContent = ja;
+      answerTag.textContent = direction === 'left' ? 'わかった' : '要復習';
+      answerTag.className = `answer-tag ${direction}`;
+      answerBanner.className = `answer-banner visible ${direction}`;
+    }
+
+    function resetCardVisuals() {
+      activeCard.style.transition = 'none';
+      activeCard.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+      activeCard.classList.remove('tint-left', 'tint-right');
+      peekLeft.style.opacity = '0';
+      peekRight.style.opacity = '0';
+    }
+
+    function renderStudyCard(shouldAnimateText = false) {
+      if (!session) return;
+      const deck = getDeck(session.deckId);
+      studySubtitle.textContent = `${deck ? deck.name : ''} / ${roundLabel(session.round)}`;
+      undoBtn.disabled = session.history.length === 0;
+
+      const total = session.queue.length;
+      if (session.index >= total) {
+        studyProgress.textContent = `${total} / ${total}`;
+        activeCard.classList.add('hidden');
+        swipeHints.style.visibility = 'hidden';
+        doneCard.classList.remove('hidden');
+        doneStats.textContent = `わかった ${session.knewCount}語 / わからなかった ${session.missCount}語`;
+        const nextRound = session.round + 1;
+        const nextCount = deck
+          ? deck.words.filter((w) => !w.mastered && w.round === nextRound).length
+          : 0;
+        if (nextCount > 0) {
+          nextRoundBtn.textContent = `${roundLabel(nextRound)}へ（${nextCount}語）`;
+          nextRoundBtn.classList.remove('hidden');
+          nextRoundBtn.dataset.nextRound = String(nextRound);
+        } else {
+          nextRoundBtn.classList.add('hidden');
+        }
+        return;
+      }
+
+      studyProgress.textContent = `${session.index + 1} / ${total}`;
+      doneCard.classList.add('hidden');
+      activeCard.classList.remove('hidden');
+      swipeHints.style.visibility = 'visible';
+
+      const word = getCurrentWord();
+      if (!word) return;
+      wordText.textContent = word.en;
+      peekLeftText.textContent = word.ja;
+
+      if (shouldAnimateText) {
+        wordText.classList.remove('pop');
+        void wordText.offsetWidth;
+        wordText.classList.add('pop');
+      }
+      resetCardVisuals();
+    }
+
+    function startStudy(deckId, round) {
+      const deck = getDeck(deckId);
+      if (!deck) return;
+      const queue = deck.words
+        .filter((w) => !w.mastered && (typeof w.round === 'number' ? w.round : 0) === round)
+        .map((w) => w.id);
+      if (queue.length === 0) return;
+
+      session = {
+        deckId,
+        round,
+        queue,
+        index: 0,
+        history: [],
+        lastAnswer: null,
+        knewCount: 0,
+        missCount: 0
+      };
+
+      homeView.classList.add('hidden');
+      studyView.classList.remove('hidden');
+      renderVolumeUI();
+      renderAnswerBanner();
+      renderStudyCard(false);
+
+      const first = getCurrentWord();
+      if (first) speakText(first.en);
+    }
+
+    function exitStudy() {
+      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      session = null;
+      studyView.classList.add('hidden');
+      homeView.classList.remove('hidden');
+      renderHome();
+    }
+
+    document.getElementById('backHomeBtn').addEventListener('click', exitStudy);
+    document.getElementById('doneBackBtn').addEventListener('click', exitStudy);
+
+    nextRoundBtn.addEventListener('click', () => {
+      if (!session) return;
+      const nextR = parseInt(nextRoundBtn.dataset.nextRound, 10);
+      startStudy(session.deckId, nextR);
+    });
+
+    document.getElementById('replayBtn').addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    document.getElementById('replayBtn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const w = getCurrentWord();
+      if (w) speakText(w.en);
+    });
+
+    function commitSwipe(direction, currentDx = 0, currentDy = 0) {
+      if (!session) return;
+      const word = getCurrentWord();
+      if (!word) return;
+
+      // Flying clone of current card so next word can appear immediately
+      const ghost = activeCard.cloneNode(true);
+      ghost.removeAttribute('id');
+      ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+      ghost.style.pointerEvents = 'none';
+      ghost.style.zIndex = '5';
+      ghost.style.transition = 'none';
+      ghost.style.transform = `translate3d(${currentDx}px, ${currentDy}px, 0) rotate(${currentDx * 0.04}deg)`;
+      ghost.style.opacity = '1';
+      cardFrame.appendChild(ghost);
+      void ghost.offsetWidth;
+      const targetX = direction === 'left' ? -window.innerWidth * 1.15 : window.innerWidth * 1.15;
+      const targetRot = direction === 'left' ? -18 : 18;
+      ghost.style.transition = 'transform 0.22s ease-out, opacity 0.22s ease-out';
+      ghost.style.transform = `translate3d(${targetX}px, ${currentDy}px, 0) rotate(${targetRot}deg)`;
+      ghost.style.opacity = '0';
+      setTimeout(() => ghost.remove(), 260);
+
+      // Update state
+      session.history.push({
+        wordId: word.id,
+        prevRound: typeof word.round === 'number' ? word.round : 0,
+        prevMastered: Boolean(word.mastered),
+        direction,
+        en: word.en,
+        ja: word.ja
+      });
+
+      if (direction === 'left') {
+        word.mastered = true;
+        session.knewCount += 1;
+      } else {
+        word.round = session.round + 1;
+        session.missCount += 1;
+      }
+      saveState();
+
+      session.lastAnswer = { en: word.en, ja: word.ja, direction };
+      session.index += 1;
+
+      renderAnswerBanner();
+      renderStudyCard(true);
+
+      const nextWord = getCurrentWord();
+      if (nextWord) {
+        speakText(nextWord.en);
+      } else if ('speechSynthesis' in window) {
+        speechSynthesis.cancel();
+      }
+    }
+
+    function undoSwipe() {
+      if (!session || session.history.length === 0) return;
+      const deck = getDeck(session.deckId);
+      if (!deck) return;
+
+      const last = session.history.pop();
+      const word = deck.words.find((w) => w.id === last.wordId);
+      if (word) {
+        word.round = last.prevRound;
+        word.mastered = last.prevMastered;
+      }
+      if (last.direction === 'left') session.knewCount -= 1;
+      else session.missCount -= 1;
+
+      session.index -= 1;
+      const prev = session.history[session.history.length - 1];
+      session.lastAnswer = prev
+        ? { en: prev.en, ja: prev.ja, direction: prev.direction }
+        : null;
+
+      saveState();
+      renderAnswerBanner();
+      renderStudyCard(true);
+
+      const cur = getCurrentWord();
+      if (cur) speakText(cur.en);
+    }
+
+    undoBtn.addEventListener('click', undoSwipe);
+
+    // Swipe pointer handlers
+    let dragging = false;
+    let activePointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let curDx = 0;
+    let curDy = 0;
+
+    activeCard.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (!session || session.index >= session.queue.length) return;
+      dragging = true;
+      activePointerId = e.pointerId;
+      startX = e.clientX;
+      startY = e.clientY;
+      curDx = 0;
+      curDy = 0;
+      activeCard.style.transition = 'none';
+      try {
+        activeCard.setPointerCapture(e.pointerId);
+      } catch {}
+    });
+
+    activeCard.addEventListener('pointermove', (e) => {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      const dx = e.clientX - startX;
+      const rawDy = e.clientY - startY;
+      const dy = Math.max(-24, Math.min(24, rawDy * 0.2));
+      curDx = dx;
+      curDy = dy;
+
+      activeCard.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${dx * 0.04}deg)`;
+
+      if (dx > 0) {
+        // 右スワイプ: わからなかった（左側から日本語が見える）
+        activeCard.classList.add('tint-right');
+        activeCard.classList.remove('tint-left');
+        peekLeft.style.opacity = String(Math.min(1, Math.max(0, (dx - 6) / 60)));
+        peekRight.style.opacity = '0';
+      } else if (dx < 0) {
+        // 左スワイプ: わかった
+        activeCard.classList.add('tint-left');
+        activeCard.classList.remove('tint-right');
+        peekRight.style.opacity = String(Math.min(1, Math.max(0, (-dx - 6) / 60)));
+        peekLeft.style.opacity = '0';
+      } else {
+        activeCard.classList.remove('tint-left', 'tint-right');
+        peekLeft.style.opacity = '0';
+        peekRight.style.opacity = '0';
+      }
+    });
+
+    function endDrag(e) {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      dragging = false;
+      try {
+        activeCard.releasePointerCapture(e.pointerId);
+      } catch {}
+      activePointerId = null;
+
+      const rawDy = Math.abs(e.clientY - startY);
+      const threshold = Math.min(95, cardFrame.clientWidth * 0.26);
+
+      if (e.type === 'pointerup' && Math.abs(curDx) < 8 && rawDy < 8) {
+        resetCardVisuals();
+        const w = getCurrentWord();
+        if (w) speakText(w.en);
+        return;
+      }
+
+      if (e.type === 'pointerup' && curDx <= -threshold) {
+        commitSwipe('left', curDx, curDy);
+      } else if (e.type === 'pointerup' && curDx >= threshold) {
+        commitSwipe('right', curDx, curDy);
+      } else {
+        activeCard.style.transition = 'transform 0.2s ease';
+        activeCard.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+        activeCard.classList.remove('tint-left', 'tint-right');
+        peekLeft.style.opacity = '0';
+        peekRight.style.opacity = '0';
+      }
+    }
+
+    activeCard.addEventListener('pointerup', endDrag);
+    activeCard.addEventListener('pointercancel', endDrag);
+
+    // Keyboard shortcuts (for PC)
+    document.addEventListener('keydown', (e) => {
+      if (!session) return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        commitSwipe('left', -60, 0);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        commitSwipe('right', 60, 0);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        const w = getCurrentWord();
+        if (w) speakText(w.en);
+      } else if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') {
+        e.preventDefault();
+        undoSwipe();
+      }
+    });
+
+    // Modals
+    function openModal(id) {
+      document.getElementById(id).classList.remove('hidden');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.add('hidden');
+    }
+
+    document.querySelectorAll('[data-close]').forEach((btn) => {
+      btn.addEventListener('click', () => closeModal(btn.dataset.close));
+    });
+
+    document.querySelectorAll('.modal-backdrop').forEach((bg) => {
+      bg.addEventListener('click', (e) => {
+        if (e.target === bg) bg.classList.add('hidden');
+      });
+    });
+
+    // Add Deck
+    document.getElementById('openAddDeckBtn').addEventListener('click', () => {
+      document.getElementById('newDeckName').value = '';
+      document.getElementById('newDeckBulk').value = '';
+      openModal('addDeckModal');
+    });
+
+    document.getElementById('createDeckBtn').addEventListener('click', () => {
+      const name = document.getElementById('newDeckName').value.trim();
+      if (!name) return;
+      const parsed = parseBulkLines(document.getElementById('newDeckBulk').value);
+      const newDeck = {
+        id: uid(),
+        name,
+        words: parsed.map((p) => ({ id: uid(), en: p.en, ja: p.ja, round: 0, mastered: false }))
+      };
+      state.decks.push(newDeck);
+      openDeckIds.add(newDeck.id);
+      saveState();
+      closeModal('addDeckModal');
+      renderHome();
+    });
+
+    // Manage Deck
+    function renderManageWords() {
+      const deck = getDeck(managingDeckId);
+      const list = document.getElementById('manageWordList');
+      const label = document.getElementById('wordListLabel');
+      if (!deck) return;
+
+      label.textContent = `登録単語（${deck.words.length}語）`;
+      if (deck.words.length === 0) {
+        list.innerHTML = '<div class="note">まだ単語が登録されていません。</div>';
+        return;
+      }
+
+      list.innerHTML = deck.words.map((w) => {
+        const status = w.mastered ? '習得済' : (w.round === 0 ? '未学習' : `${w.round}周目NG`);
+        return `
+          <div class="word-item">
+            <div class="word-item-main">
+              <div class="word-item-en">${escapeHtml(w.en)}</div>
+              <div class="word-item-ja">${escapeHtml(w.ja)}</div>
+            </div>
+            <div class="word-item-side">
+              <span class="word-status">${escapeHtml(status)}</span>
+              <button class="link-btn danger" type="button" data-del-word="${escapeHtml(w.id)}">削除</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function openManageModal(deckId) {
+      const deck = getDeck(deckId);
+      if (!deck) return;
+      managingDeckId = deckId;
+      document.getElementById('manageTitle').textContent = `${deck.name} の管理`;
+      document.getElementById('editDeckName').value = deck.name;
+      document.getElementById('addWordEn').value = '';
+      document.getElementById('addWordJa').value = '';
+      document.getElementById('bulkWordsInput').value = '';
+      renderManageWords();
+      openModal('manageModal');
+    }
+
+    document.getElementById('saveDeckNameBtn').addEventListener('click', () => {
+      const deck = getDeck(managingDeckId);
+      const name = document.getElementById('editDeckName').value.trim();
+      if (!deck || !name) return;
+      deck.name = name;
+      document.getElementById('manageTitle').textContent = `${name} の管理`;
+      saveState();
+      renderHome();
+    });
+
+    document.getElementById('addSingleWordBtn').addEventListener('click', () => {
+      const deck = getDeck(managingDeckId);
+      const en = document.getElementById('addWordEn').value.trim();
+      const ja = document.getElementById('addWordJa').value.trim();
+      if (!deck || !en || !ja) return;
+      deck.words.push({ id: uid(), en, ja, round: 0, mastered: false });
+      document.getElementById('addWordEn').value = '';
+      document.getElementById('addWordJa').value = '';
+      saveState();
+      renderManageWords();
+      renderHome();
+    });
+
+    document.getElementById('addBulkWordsBtn').addEventListener('click', () => {
+      const deck = getDeck(managingDeckId);
+      if (!deck) return;
+      const items = parseBulkLines(document.getElementById('bulkWordsInput').value);
+      if (items.length === 0) return;
+      for (const item of items) {
+        deck.words.push({ id: uid(), en: item.en, ja: item.ja, round: 0, mastered: false });
+      }
+      document.getElementById('bulkWordsInput').value = '';
+      saveState();
+      renderManageWords();
+      renderHome();
+    });
+
+    document.getElementById('manageWordList').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-del-word]');
+      if (!btn) return;
+      const deck = getDeck(managingDeckId);
+      if (!deck) return;
+      const wid = btn.dataset.delWord;
+      deck.words = deck.words.filter((w) => w.id !== wid);
+      saveState();
+      renderManageWords();
+      renderHome();
+    });
+
+    // Backup
+    document.getElementById('openBackupBtn').addEventListener('click', () => {
+      document.getElementById('importFileInput').value = '';
+      openModal('backupModal');
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vocab-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    document.getElementById('importFileInput').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!parsed || !Array.isArray(parsed.decks)) throw new Error('invalid');
+          if (!confirm('現在のデータを上書きして復元しますか？')) return;
+          state = {
+            settings: parsed.settings || { volume: 0.8, muted: false },
+            decks: parsed.decks
+          };
+          openDeckIds.clear();
+          saveState();
+          renderHome();
+          closeModal('backupModal');
+        } catch {
+          alert('JSONファイルの形式が正しくありません。');
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    // Init
+    if ('speechSynthesis' in window) {
+      speechSynthesis.getVoices();
+    }
+    renderVolumeUI();
+    renderHome();
+  </script>
+</body>
+</html>
