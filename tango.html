@@ -197,6 +197,36 @@
       display: flex;
     }
 
+    /* Horizontal round carousel */
+    .round-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      width: 100%;
+      min-width: 0;
+    }
+
+    .round-carousel {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      overscroll-behavior-x: contain;
+    }
+
+    .round-carousel::-webkit-scrollbar {
+      display: none;
+    }
+
+    .round-slide {
+      flex: 0 0 100%;
+      min-width: 0;
+      scroll-snap-align: start;
+      scroll-snap-stop: always;
+    }
+
     .round-btn {
       width: 100%;
       display: flex;
@@ -228,6 +258,43 @@
       color: var(--muted);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
+    }
+
+    .round-dots {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0;
+      padding-top: 2px;
+    }
+
+    .round-dot {
+      width: 20px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .round-dot::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1.5px solid #566073;
+      background: transparent;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .round-dot.pending::before {
+      border-color: var(--text);
+    }
+
+    .round-dot.active::before {
+      background: var(--text);
+      border-color: var(--text);
     }
 
     .deck-empty {
@@ -953,56 +1020,226 @@
         .replace(/'/g, '&#39;');
     }
 
-    function makeWord(en, ja) {
+    function makeWord(en, ja, lastResult = null) {
       return {
         id: uid(),
         en,
         ja,
-        history: { '0': 'pending' }
+        lastResult: lastResult === 'knew' || lastResult === 'miss' ? lastResult : null
       };
     }
 
-    function ensureWordHistory(word) {
-      if (!word.history || typeof word.history !== 'object' || Array.isArray(word.history)) {
-        word.history = { '0': 'pending' };
+    function makeSlot(round, items = []) {
+      return {
+        id: uid(),
+        round: Math.max(0, Math.floor(round || 0)),
+        items,
+        activeTargetSlotId: null,
+        retry: null
+      };
+    }
+
+    function roundLabel(round) {
+      return round === 0 ? '未学習' : `${round + 1}周目`;
+    }
+
+    function getDeck(deckId) {
+      return state.decks.find((d) => d.id === deckId) || null;
+    }
+
+    function getWord(deck, wordId) {
+      if (!deck) return null;
+      return deck.words.find((w) => w.id === wordId) || null;
+    }
+
+    function getSlot(deck, slotId) {
+      if (!deck || !slotId) return null;
+      return deck.slots.find((s) => s.id === slotId) || null;
+    }
+
+    function getRoundSlots(deck, round) {
+      if (!deck) return [];
+      return deck.slots.filter((s) => s.round === round);
+    }
+
+    function getActiveRounds(deck) {
+      const set = new Set();
+      for (const s of deck.slots) set.add(s.round);
+      return Array.from(set).sort((a, b) => a - b);
+    }
+
+    function getWordManageStatus(word) {
+      if (word.lastResult === 'knew') return '習得済';
+      if (word.lastResult === 'miss') return '要復習';
+      return '未学習';
+    }
+
+    function getSlotCounts(slot) {
+      const total = slot.items.length;
+      let pending = 0;
+      let knew = 0;
+      let miss = 0;
+      for (const it of slot.items) {
+        if (it.status === 'knew') knew += 1;
+        else if (it.status === 'miss') miss += 1;
+        else pending += 1;
       }
-      const keys = Object.keys(word.history).filter((k) => /^\d+$/.test(k));
-      if (keys.length === 0) {
-        word.history['0'] = 'pending';
+      return { total, pending, knew, miss };
+    }
+
+    function getSlotCountText(slot) {
+      const { total, pending } = getSlotCounts(slot);
+      if (total === 0) return '0語';
+      if (pending === total) return `${total}語`;
+      if (pending > 0) return `あと${pending}語 / ${total}語`;
+      if (slot.retry && Array.isArray(slot.retry.remaining) && slot.retry.remaining.length > 0) {
+        return `${total}語（済・あと${slot.retry.remaining.length}語）`;
+      }
+      return `${total}語（済）`;
+    }
+
+    function isSlotHasPending(slot) {
+      const { pending } = getSlotCounts(slot);
+      if (pending > 0) return true;
+      return Boolean(slot.retry && Array.isArray(slot.retry.remaining) && slot.retry.remaining.length > 0);
+    }
+
+    function cleanupDeckSlots(deck) {
+      const wordIdSet = new Set(deck.words.map((w) => w.id));
+      for (const s of deck.slots) {
+        s.items = (Array.isArray(s.items) ? s.items : [])
+          .filter((it) => it && wordIdSet.has(it.wordId))
+          .map((it) => ({
+            wordId: it.wordId,
+            status: it.status === 'knew' || it.status === 'miss' ? it.status : 'pending'
+          }));
+        if (s.retry && typeof s.retry === 'object') {
+          const rem = (Array.isArray(s.retry.remaining) ? s.retry.remaining : [])
+            .filter((id) => wordIdSet.has(id));
+          if (rem.length === 0) {
+            s.retry = null;
+          } else {
+            s.retry = {
+              remaining: rem,
+              targetSlotId: s.retry.targetSlotId || null,
+              knewCount: typeof s.retry.knewCount === 'number' ? s.retry.knewCount : 0,
+              missCount: typeof s.retry.missCount === 'number' ? s.retry.missCount : 0
+            };
+          }
+        } else {
+          s.retry = null;
+        }
+      }
+
+      deck.slots = deck.slots.filter((s) => s.items.length > 0);
+
+      const slotIdSet = new Set(deck.slots.map((s) => s.id));
+      for (const s of deck.slots) {
+        if (s.activeTargetSlotId && !slotIdSet.has(s.activeTargetSlotId)) {
+          s.activeTargetSlotId = null;
+        }
+        if (s.retry && s.retry.targetSlotId && !slotIdSet.has(s.retry.targetSlotId)) {
+          s.retry.targetSlotId = null;
+        }
       }
     }
 
-    function migrateWord(w) {
-      if (w && w.history && typeof w.history === 'object' && !Array.isArray(w.history)) {
-        const cleaned = {};
-        for (const k of Object.keys(w.history)) {
-          if (/^\d+$/.test(k)) {
-            const v = w.history[k];
-            cleaned[k] = v === 'knew' || v === 'miss' ? v : 'pending';
+    function migrateDeck(d) {
+      const deckId = d && d.id ? String(d.id) : uid();
+      const name = String((d && d.name) || '無題');
+      const rawWords = Array.isArray(d && d.words) ? d.words : [];
+
+      // Version 3: slots already exist
+      if (d && Array.isArray(d.slots)) {
+        const words = rawWords.map((w) => ({
+          id: w && w.id ? String(w.id) : uid(),
+          en: String((w && w.en) || ''),
+          ja: String((w && w.ja) || ''),
+          lastResult: w && (w.lastResult === 'knew' || w.lastResult === 'miss') ? w.lastResult : null
+        }));
+        const slots = d.slots.map((s) => ({
+          id: s && s.id ? String(s.id) : uid(),
+          round: typeof (s && s.round) === 'number' && s.round >= 0 ? Math.floor(s.round) : 0,
+          items: Array.isArray(s && s.items) ? s.items : [],
+          activeTargetSlotId: s && s.activeTargetSlotId ? String(s.activeTargetSlotId) : null,
+          retry: s && s.retry ? s.retry : null
+        }));
+        const deck = { id: deckId, name, words, slots };
+        cleanupDeckSlots(deck);
+
+        // Safety: if any word is not present in any round 0 slot, place it into round 0 slot 0
+        if (words.length > 0) {
+          const inRound0 = new Set();
+          for (const s of getRoundSlots(deck, 0)) {
+            for (const it of s.items) inRound0.add(it.wordId);
+          }
+          const missing = words.filter((w) => !inRound0.has(w.id));
+          if (missing.length > 0) {
+            let r0 = getRoundSlots(deck, 0)[0];
+            if (!r0) {
+              r0 = makeSlot(0, []);
+              deck.slots.unshift(r0);
+            }
+            for (const w of missing) {
+              r0.items.push({ wordId: w.id, status: 'pending' });
+            }
           }
         }
-        if (Object.keys(cleaned).length === 0) cleaned['0'] = 'pending';
-        return {
-          id: w.id || uid(),
-          en: String(w.en || ''),
-          ja: String(w.ja || ''),
-          history: cleaned
-        };
+        return deck;
       }
 
-      const round = typeof w.round === 'number' && w.round >= 0 ? Math.floor(w.round) : 0;
-      const mastered = Boolean(w.mastered);
-      const history = {};
-      for (let r = 0; r < round; r += 1) {
-        history[String(r)] = 'miss';
+      // Version 2 (history map) & Version 1 (round + mastered) migration
+      const words = [];
+      const roundMap = new Map();
+
+      for (const w of rawWords) {
+        if (!w) continue;
+        const wid = w.id ? String(w.id) : uid();
+        const en = String(w.en || '');
+        const ja = String(w.ja || '');
+
+        let lastResult = null;
+        if (w.history && typeof w.history === 'object' && !Array.isArray(w.history)) {
+          const keys = Object.keys(w.history)
+            .filter((k) => /^\d+$/.test(k))
+            .map(Number)
+            .sort((a, b) => a - b);
+          const safeKeys = keys.length > 0 ? keys : [0];
+          for (const r of safeKeys) {
+            const rawSt = w.history[String(r)];
+            const st = rawSt === 'knew' || rawSt === 'miss' ? rawSt : 'pending';
+            const list = roundMap.get(r) || [];
+            list.push({ wordId: wid, status: st });
+            roundMap.set(r, list);
+          }
+          const maxR = safeKeys[safeKeys.length - 1];
+          const maxSt = w.history[String(maxR)];
+          if (maxSt === 'knew') lastResult = 'knew';
+          else if (maxSt === 'miss') lastResult = 'miss';
+          else if (maxR > 0) lastResult = 'miss';
+          else lastResult = null;
+        } else {
+          const round = typeof w.round === 'number' && w.round >= 0 ? Math.floor(w.round) : 0;
+          const mastered = Boolean(w.mastered);
+          for (let r = 0; r < round; r += 1) {
+            const list = roundMap.get(r) || [];
+            list.push({ wordId: wid, status: 'miss' });
+            roundMap.set(r, list);
+          }
+          const curList = roundMap.get(round) || [];
+          curList.push({ wordId: wid, status: mastered ? 'knew' : 'pending' });
+          roundMap.set(round, curList);
+          lastResult = mastered ? 'knew' : (round > 0 ? 'miss' : null);
+        }
+
+        words.push({ id: wid, en, ja, lastResult });
       }
-      history[String(round)] = mastered ? 'knew' : 'pending';
-      return {
-        id: w.id || uid(),
-        en: String(w.en || ''),
-        ja: String(w.ja || ''),
-        history
-      };
+
+      const roundsSorted = Array.from(roundMap.keys()).sort((a, b) => a - b);
+      const slots = roundsSorted.map((r) => makeSlot(r, roundMap.get(r)));
+      const deck = { id: deckId, name, words, slots };
+      cleanupDeckSlots(deck);
+      return deck;
     }
 
     function normalizeState(parsed) {
@@ -1014,52 +1251,18 @@
         : { volume: 0.8, muted: false };
 
       const decks = Array.isArray(parsed && parsed.decks)
-        ? parsed.decks.map((d) => ({
-            id: d && d.id ? d.id : uid(),
-            name: String((d && d.name) || '無題'),
-            words: Array.isArray(d && d.words) ? d.words.map(migrateWord) : []
-          }))
+        ? parsed.decks.map(migrateDeck)
         : [];
 
       return { settings, decks };
     }
 
-    function getWordRounds(word) {
-      ensureWordHistory(word);
-      return Object.keys(word.history)
-        .filter((k) => /^\d+$/.test(k))
-        .map(Number)
-        .sort((a, b) => a - b);
-    }
-
-    function hasRound(word, round) {
-      ensureWordHistory(word);
-      return Object.prototype.hasOwnProperty.call(word.history, String(round));
-    }
-
-    function getRoundStatus(word, round) {
-      ensureWordHistory(word);
-      return word.history[String(round)] || 'pending';
-    }
-
-    function isWordMastered(word) {
-      const rounds = getWordRounds(word);
-      const maxRound = rounds[rounds.length - 1];
-      return getRoundStatus(word, maxRound) === 'knew';
-    }
-
-    function getWordManageStatus(word) {
-      const rounds = getWordRounds(word);
-      const maxRound = rounds[rounds.length - 1];
-      const status = getRoundStatus(word, maxRound);
-      if (status === 'knew') {
-        return maxRound === 0 ? '習得済' : `習得済（${roundLabel(maxRound)}）`;
-      }
-      return roundLabel(maxRound);
-    }
-
-    function roundLabel(round) {
-      return round === 0 ? '未学習' : `${round + 1}周目`;
+    function createDeckWithWords(name, pairs) {
+      const words = pairs.map(([en, ja]) => makeWord(en, ja, null));
+      const slots = words.length > 0
+        ? [makeSlot(0, words.map((w) => ({ wordId: w.id, status: 'pending' })))]
+        : [];
+      return { id: uid(), name, words, slots };
     }
 
     function createDefaultState() {
@@ -1069,42 +1272,30 @@
           muted: false
         },
         decks: [
-          {
-            id: uid(),
-            name: 'TOEIC 下級単語',
-            words: [
-              ['available', '利用できる、手に入る'],
-              ['schedule', '予定、スケジュール'],
-              ['customer', '顧客'],
-              ['confirm', '確認する'],
-              ['submit', '提出する'],
-              ['purchase', '購入する']
-            ].map(([en, ja]) => makeWord(en, ja))
-          },
-          {
-            id: uid(),
-            name: 'TOEIC 上級単語',
-            words: [
-              ['negotiate', '交渉する'],
-              ['reimburse', '払い戻す、精算する'],
-              ['accommodate', '収容する、要望に応じる'],
-              ['expedite', '迅速に進める'],
-              ['preliminary', '予備の、事前の'],
-              ['stipulate', '規定する、明記する']
-            ].map(([en, ja]) => makeWord(en, ja))
-          },
-          {
-            id: uid(),
-            name: '熟語',
-            words: [
-              ['look forward to', '〜を楽しみに待つ'],
-              ['carry out', '実行する、遂行する'],
-              ['turn down', '断る、却下する'],
-              ['in charge of', '〜を担当して'],
-              ['comply with', '〜に従う、遵守する'],
-              ['take advantage of', '〜を活用する']
-            ].map(([en, ja]) => makeWord(en, ja))
-          }
+          createDeckWithWords('TOEIC 下級単語', [
+            ['available', '利用できる、手に入る'],
+            ['schedule', '予定、スケジュール'],
+            ['customer', '顧客'],
+            ['confirm', '確認する'],
+            ['submit', '提出する'],
+            ['purchase', '購入する']
+          ]),
+          createDeckWithWords('TOEIC 上級単語', [
+            ['negotiate', '交渉する'],
+            ['reimburse', '払い戻す、精算する'],
+            ['accommodate', '収容する、要望に応じる'],
+            ['expedite', '迅速に進める'],
+            ['preliminary', '予備の、事前の'],
+            ['stipulate', '規定する、明記する']
+          ]),
+          createDeckWithWords('熟語', [
+            ['look forward to', '〜を楽しみに待つ'],
+            ['carry out', '実行する、遂行する'],
+            ['turn down', '断る、却下する'],
+            ['in charge of', '〜を担当して'],
+            ['comply with', '〜に従う、遵守する'],
+            ['take advantage of', '〜を活用する']
+          ])
         ]
       };
     }
@@ -1159,6 +1350,7 @@
 
     let state = loadState();
     const openDeckIds = new Set();
+    const carouselIndexMap = new Map();
     let managingDeckId = null;
     let session = null;
 
@@ -1258,10 +1450,77 @@
       }
     });
 
-    // Home rendering
-    function getDeck(deckId) {
-      return state.decks.find((d) => d.id === deckId) || null;
+    // Home rendering & horizontal carousels
+    function getCarouselStep(carousel) {
+      const slides = carousel.children;
+      if (slides.length >= 2) {
+        const diff = slides[1].offsetLeft - slides[0].offsetLeft;
+        if (diff > 0) return diff;
+      }
+      return Math.max(1, carousel.clientWidth);
     }
+
+    function updateDotsForCarousel(key, activeIdx) {
+      const dotsWrap = deckList.querySelector(`[data-dots="${CSS.escape(key)}"]`);
+      if (!dotsWrap) return;
+      const dots = dotsWrap.querySelectorAll('.round-dot');
+      dots.forEach((dot, i) => {
+        if (i === activeIdx) {
+          dot.classList.add('active');
+          dot.setAttribute('aria-current', 'true');
+        } else {
+          dot.classList.remove('active');
+          dot.removeAttribute('aria-current');
+        }
+      });
+    }
+
+    function bindAndSyncCarousels() {
+      const carousels = deckList.querySelectorAll('.round-carousel');
+      carousels.forEach((carousel) => {
+        const key = carousel.dataset.carousel;
+        const count = carousel.children.length;
+        if (count <= 1) {
+          carouselIndexMap.set(key, 0);
+          return;
+        }
+
+        const saved = carouselIndexMap.get(key) || 0;
+        const clamped = Math.max(0, Math.min(count - 1, saved));
+        carouselIndexMap.set(key, clamped);
+
+        const step = getCarouselStep(carousel);
+        carousel.scrollTo({ left: clamped * step, behavior: 'auto' });
+        updateDotsForCarousel(key, clamped);
+
+        let ticking = false;
+        carousel.addEventListener('scroll', () => {
+          if (ticking) return;
+          ticking = true;
+          requestAnimationFrame(() => {
+            ticking = false;
+            const curStep = getCarouselStep(carousel);
+            const idx = Math.max(0, Math.min(count - 1, Math.round(carousel.scrollLeft / curStep)));
+            if (carouselIndexMap.get(key) !== idx) {
+              carouselIndexMap.set(key, idx);
+              updateDotsForCarousel(key, idx);
+            }
+          });
+        }, { passive: true });
+      });
+    }
+
+    window.addEventListener('resize', () => {
+      if (!homeView.classList.contains('hidden')) {
+        const carousels = deckList.querySelectorAll('.round-carousel');
+        carousels.forEach((carousel) => {
+          if (carousel.children.length <= 1) return;
+          const key = carousel.dataset.carousel;
+          const idx = Math.max(0, Math.min(carousel.children.length - 1, carouselIndexMap.get(key) || 0));
+          carousel.scrollTo({ left: idx * getCarouselStep(carousel), behavior: 'auto' });
+        });
+      }
+    });
 
     function renderHome() {
       if (state.decks.length === 0) {
@@ -1272,38 +1531,52 @@
       deckList.innerHTML = state.decks.map((deck) => {
         const isOpen = openDeckIds.has(deck.id);
         const total = deck.words.length;
-        const mastered = deck.words.filter(isWordMastered).length;
-
-        const roundStats = new Map();
-        for (const w of deck.words) {
-          const rounds = getWordRounds(w);
-          for (const r of rounds) {
-            const stat = roundStats.get(r) || { total: 0, pending: 0 };
-            stat.total += 1;
-            if (getRoundStatus(w, r) === 'pending') stat.pending += 1;
-            roundStats.set(r, stat);
-          }
-        }
-        const rounds = Array.from(roundStats.keys()).sort((a, b) => a - b);
+        const mastered = deck.words.filter((w) => w.lastResult === 'knew').length;
+        const rounds = getActiveRounds(deck);
 
         let bodyHtml = '';
-        if (total === 0) {
+        if (total === 0 || rounds.length === 0) {
           bodyHtml += '<div class="deck-empty">単語がありません</div>';
         } else {
           bodyHtml += rounds.map((r) => {
-            const { total: rTotal, pending } = roundStats.get(r);
-            const isDone = pending === 0;
-            let countText = `${rTotal}語`;
-            if (isDone) {
-              countText = `${rTotal}語（済）`;
-            } else if (pending < rTotal) {
-              countText = `残り${pending} / ${rTotal}語`;
+            const slots = getRoundSlots(deck, r);
+            const key = `${deck.id}:${r}`;
+            const label = roundLabel(r);
+            const activeIdx = Math.max(0, Math.min(slots.length - 1, carouselIndexMap.get(key) || 0));
+
+            const slidesHtml = slots.map((slot) => {
+              const { pending } = getSlotCounts(slot);
+              const isDone = pending === 0;
+              const countText = getSlotCountText(slot);
+              return `
+                <div class="round-slide">
+                  <button class="round-btn ${isDone ? 'done' : ''}" type="button" data-action="study" data-deck="${escapeHtml(deck.id)}" data-slot="${escapeHtml(slot.id)}">
+                    <span class="round-label">${escapeHtml(label)}</span>
+                    <span class="round-count">${escapeHtml(countText)}</span>
+                  </button>
+                </div>
+              `;
+            }).join('');
+
+            let dotsHtml = '';
+            if (slots.length >= 2) {
+              dotsHtml = `
+                <div class="round-dots" data-dots="${escapeHtml(key)}">
+                  ${slots.map((slot, i) => {
+                    const cls = ['round-dot'];
+                    if (isSlotHasPending(slot)) cls.push('pending');
+                    if (i === activeIdx) cls.push('active');
+                    return `<button class="${cls.join(' ')}" type="button" data-dot-key="${escapeHtml(key)}" data-dot-index="${i}" aria-label="${escapeHtml(`${label} ${i + 1}つ目`)}" ${i === activeIdx ? 'aria-current="true"' : ''}></button>`;
+                  }).join('')}
+                </div>
+              `;
             }
+
             return `
-              <button class="round-btn ${isDone ? 'done' : ''}" type="button" data-action="study" data-deck="${escapeHtml(deck.id)}" data-round="${r}">
-                <span class="round-label">${escapeHtml(roundLabel(r))}</span>
-                <span class="round-count">${escapeHtml(countText)}</span>
-              </button>
+              <div class="round-group">
+                <div class="round-carousel" data-carousel="${escapeHtml(key)}">${slidesHtml}</div>
+                ${dotsHtml}
+              </div>
             `;
           }).join('');
         }
@@ -1329,9 +1602,24 @@
           </section>
         `;
       }).join('');
+
+      bindAndSyncCarousels();
     }
 
     deckList.addEventListener('click', (e) => {
+      const dotBtn = e.target.closest('[data-dot-key]');
+      if (dotBtn) {
+        const key = dotBtn.dataset.dotKey;
+        const idx = parseInt(dotBtn.dataset.dotIndex, 10);
+        const carousel = deckList.querySelector(`[data-carousel="${CSS.escape(key)}"]`);
+        if (carousel) {
+          carouselIndexMap.set(key, idx);
+          updateDotsForCarousel(key, idx);
+          carousel.scrollTo({ left: idx * getCarouselStep(carousel), behavior: 'smooth' });
+        }
+        return;
+      }
+
       const btn = e.target.closest('[data-action]');
       if (!btn) return;
       const action = btn.dataset.action;
@@ -1342,16 +1630,22 @@
         else openDeckIds.add(deckId);
         renderHome();
       } else if (action === 'study') {
-        const round = parseInt(btn.dataset.round, 10);
-        startStudy(deckId, round);
+        const slotId = btn.dataset.slot;
+        startStudy(deckId, slotId);
       } else if (action === 'manage') {
         openManageModal(deckId);
       } else if (action === 'reset') {
         const deck = getDeck(deckId);
         if (!deck) return;
-        if (confirm(`「${deck.name}」の学習進捗と2周目以降の枠をリセットして未学習に戻しますか？`)) {
+        if (confirm(`「${deck.name}」の学習進捗と2周目以降の枠をすべてリセットして未学習に戻しますか？`)) {
           for (const w of deck.words) {
-            w.history = { '0': 'pending' };
+            w.lastResult = null;
+          }
+          deck.slots = deck.words.length > 0
+            ? [makeSlot(0, deck.words.map((w) => ({ wordId: w.id, status: 'pending' })))]
+            : [];
+          for (const k of Array.from(carouselIndexMap.keys())) {
+            if (k.startsWith(`${deck.id}:`)) carouselIndexMap.delete(k);
           }
           saveState();
           renderHome();
@@ -1362,6 +1656,9 @@
         if (confirm(`「${deck.name}」を削除しますか？`)) {
           state.decks = state.decks.filter((d) => d.id !== deckId);
           openDeckIds.delete(deckId);
+          for (const k of Array.from(carouselIndexMap.keys())) {
+            if (k.startsWith(`${deckId}:`)) carouselIndexMap.delete(k);
+          }
           saveState();
           renderHome();
         }
@@ -1373,8 +1670,7 @@
       if (!session || session.index >= session.queue.length) return null;
       const deck = getDeck(session.deckId);
       if (!deck) return null;
-      const id = session.queue[session.index];
-      return deck.words.find((w) => w.id === id) || null;
+      return getWord(deck, session.queue[session.index]);
     }
 
     function renderAnswerBanner() {
@@ -1405,7 +1701,13 @@
     function renderStudyCard(shouldAnimateText = false) {
       if (!session) return;
       const deck = getDeck(session.deckId);
-      studySubtitle.textContent = `${deck ? deck.name : ''} / ${roundLabel(session.round)}`;
+      const slot = getSlot(deck, session.slotId);
+      if (!deck || !slot) return;
+
+      const sameRoundSlots = getRoundSlots(deck, slot.round);
+      const slotPos = sameRoundSlots.findIndex((s) => s.id === slot.id) + 1;
+      const slotSuffix = sameRoundSlots.length >= 2 ? `（${slotPos} / ${sameRoundSlots.length}）` : '';
+      studySubtitle.textContent = `${deck.name} / ${roundLabel(slot.round)}${slotSuffix}`;
       undoBtn.disabled = session.history.length === 0;
 
       const total = session.queue.length;
@@ -1414,22 +1716,27 @@
         activeCard.classList.add('hidden');
         swipeHints.style.visibility = 'hidden';
         doneCard.classList.remove('hidden');
-        doneStats.textContent = `わかった ${session.knewCount}語 / わからなかった ${session.missCount}語`;
 
-        const nextRound = session.round + 1;
-        const nextWords = deck ? deck.words.filter((w) => hasRound(w, nextRound)) : [];
-        const nextPending = nextWords.filter((w) => getRoundStatus(w, nextRound) === 'pending').length;
+        if (!session.isRetry) {
+          const counts = getSlotCounts(slot);
+          doneStats.textContent = `わかった ${counts.knew}語 / わからなかった ${counts.miss}語`;
+        } else {
+          doneStats.textContent = `わかった ${session.knewCount}語 / わからなかった ${session.missCount}語`;
+        }
 
-        if (nextPending > 0) {
-          nextRoundBtn.textContent = `${roundLabel(nextRound)}へ（${nextPending}語）`;
+        const tSlot = session.lastTargetSlotId ? getSlot(deck, session.lastTargetSlotId) : null;
+        if (tSlot && tSlot.items.length > 0) {
+          const tRoundSlots = getRoundSlots(deck, tSlot.round);
+          const tPos = tRoundSlots.findIndex((s) => s.id === tSlot.id) + 1;
+          const { pending } = getSlotCounts(tSlot);
+          const showCount = pending > 0 ? pending : tSlot.items.length;
+          const tSuffix = tRoundSlots.length >= 2 ? `（${tPos}つ目）` : '';
+          nextRoundBtn.textContent = `${roundLabel(tSlot.round)}${tSuffix}へ（${showCount}語）`;
           nextRoundBtn.classList.remove('hidden');
-          nextRoundBtn.dataset.nextRound = String(nextRound);
-        } else if (nextWords.length > 0) {
-          nextRoundBtn.textContent = `${roundLabel(nextRound)}へ（${nextWords.length}語）`;
-          nextRoundBtn.classList.remove('hidden');
-          nextRoundBtn.dataset.nextRound = String(nextRound);
+          nextRoundBtn.dataset.nextSlotId = tSlot.id;
         } else {
           nextRoundBtn.classList.add('hidden');
+          delete nextRoundBtn.dataset.nextSlotId;
         }
         return;
       }
@@ -1452,24 +1759,48 @@
       resetCardVisuals();
     }
 
-    function startStudy(deckId, round) {
+    function startStudy(deckId, slotId) {
       const deck = getDeck(deckId);
-      if (!deck) return;
-      const roundWords = deck.words.filter((w) => hasRound(w, round));
-      if (roundWords.length === 0) return;
+      const slot = getSlot(deck, slotId);
+      if (!deck || !slot || slot.items.length === 0) return;
 
-      const pendingWords = roundWords.filter((w) => getRoundStatus(w, round) === 'pending');
-      const queue = (pendingWords.length > 0 ? pendingWords : roundWords).map((w) => w.id);
+      const pendingItems = slot.items.filter((it) => it.status === 'pending');
+      let isRetry = false;
+      let queue = [];
+      let knewCount = 0;
+      let missCount = 0;
+
+      if (pendingItems.length > 0) {
+        isRetry = false;
+        queue = pendingItems.map((it) => it.wordId);
+      } else {
+        isRetry = true;
+        if (slot.retry && Array.isArray(slot.retry.remaining) && slot.retry.remaining.length > 0) {
+          queue = slot.retry.remaining.filter((id) => Boolean(getWord(deck, id)));
+          knewCount = slot.retry.knewCount || 0;
+          missCount = slot.retry.missCount || 0;
+        }
+        if (queue.length === 0) {
+          slot.retry = null;
+          queue = slot.items.map((it) => it.wordId);
+          knewCount = 0;
+          missCount = 0;
+        }
+      }
+
+      if (queue.length === 0) return;
 
       session = {
         deckId,
-        round,
+        slotId,
+        isRetry,
         queue,
         index: 0,
         history: [],
         lastAnswer: null,
-        knewCount: 0,
-        missCount: 0
+        knewCount,
+        missCount,
+        lastTargetSlotId: null
       };
 
       homeView.classList.add('hidden');
@@ -1495,8 +1826,8 @@
 
     nextRoundBtn.addEventListener('click', () => {
       if (!session) return;
-      const nextR = parseInt(nextRoundBtn.dataset.nextRound, 10);
-      startStudy(session.deckId, nextR);
+      const nextSlotId = nextRoundBtn.dataset.nextSlotId;
+      if (nextSlotId) startStudy(session.deckId, nextSlotId);
     });
 
     document.getElementById('replayBtn').addEventListener('pointerdown', (e) => {
@@ -1510,8 +1841,10 @@
 
     function commitSwipe(direction, currentDx = 0, currentDy = 0) {
       if (!session) return;
+      const deck = getDeck(session.deckId);
+      const slot = getSlot(deck, session.slotId);
       const word = getCurrentWord();
-      if (!word) return;
+      if (!deck || !slot || !word) return;
 
       // Flying clone of current card so next word can appear immediately
       const ghost = activeCard.cloneNode(true);
@@ -1531,40 +1864,127 @@
       ghost.style.opacity = '0';
       setTimeout(() => ghost.remove(), 260);
 
-      // Update state without overwriting previous or existing rounds
-      ensureWordHistory(word);
-      const curKey = String(session.round);
-      const nextKey = String(session.round + 1);
-      const prevRoundStatus = word.history[curKey] || 'pending';
-      const hadNextRound = Object.prototype.hasOwnProperty.call(word.history, nextKey);
+      const prevLastResult = word.lastResult;
+      const prevLastTargetSlotId = session.lastTargetSlotId;
+      let targetSlotId = null;
+      let createdTargetSlot = false;
+      let addedToTargetSlot = false;
 
-      if (direction === 'left') {
-        word.history[curKey] = 'knew';
-        session.knewCount += 1;
-      } else {
-        word.history[curKey] = 'miss';
-        if (!hadNextRound) {
-          word.history[nextKey] = 'pending';
+      if (!session.isRetry) {
+        const item = slot.items.find((it) => it.wordId === word.id);
+        const prevItemStatus = item ? item.status : 'pending';
+        const prevActiveTargetSlotId = slot.activeTargetSlotId || null;
+
+        if (item) {
+          item.status = direction === 'left' ? 'knew' : 'miss';
         }
-        session.missCount += 1;
-      }
+        word.lastResult = direction === 'left' ? 'knew' : 'miss';
 
-      session.history.push({
-        wordId: word.id,
-        curKey,
-        prevRoundStatus,
-        nextKey,
-        createdNextRound: direction === 'right' && !hadNextRound,
-        direction,
-        en: word.en,
-        ja: word.ja
-      });
+        if (direction === 'right') {
+          let targetSlot = slot.activeTargetSlotId ? getSlot(deck, slot.activeTargetSlotId) : null;
+          if (!targetSlot) {
+            targetSlot = makeSlot(slot.round + 1, []);
+            deck.slots.push(targetSlot);
+            slot.activeTargetSlotId = targetSlot.id;
+            createdTargetSlot = true;
+          }
+          targetSlotId = targetSlot.id;
+          if (!targetSlot.items.some((it) => it.wordId === word.id)) {
+            targetSlot.items.push({ wordId: word.id, status: 'pending' });
+            addedToTargetSlot = true;
+          }
+          session.missCount += 1;
+        } else {
+          session.knewCount += 1;
+        }
+
+        session.index += 1;
+        if (session.index >= session.queue.length || !slot.items.some((it) => it.status === 'pending')) {
+          session.lastTargetSlotId = slot.activeTargetSlotId || null;
+          slot.activeTargetSlotId = null;
+        }
+
+        session.history.push({
+          wordId: word.id,
+          en: word.en,
+          ja: word.ja,
+          direction,
+          isRetry: false,
+          prevItemStatus,
+          prevLastResult,
+          prevActiveTargetSlotId,
+          targetSlotId,
+          createdTargetSlot,
+          addedToTargetSlot,
+          prevLastTargetSlotId
+        });
+      } else {
+        const prevRetry = slot.retry
+          ? {
+              remaining: [...slot.retry.remaining],
+              targetSlotId: slot.retry.targetSlotId || null,
+              knewCount: slot.retry.knewCount || 0,
+              missCount: slot.retry.missCount || 0
+            }
+          : null;
+
+        if (!slot.retry) {
+          slot.retry = {
+            remaining: session.queue.slice(session.index),
+            targetSlotId: null,
+            knewCount: session.knewCount,
+            missCount: session.missCount
+          };
+        }
+
+        word.lastResult = direction === 'left' ? 'knew' : 'miss';
+
+        if (direction === 'right') {
+          let targetSlot = slot.retry.targetSlotId ? getSlot(deck, slot.retry.targetSlotId) : null;
+          if (!targetSlot) {
+            targetSlot = makeSlot(slot.round + 1, []);
+            deck.slots.push(targetSlot);
+            slot.retry.targetSlotId = targetSlot.id;
+            createdTargetSlot = true;
+          }
+          targetSlotId = targetSlot.id;
+          if (!targetSlot.items.some((it) => it.wordId === word.id)) {
+            targetSlot.items.push({ wordId: word.id, status: 'pending' });
+            addedToTargetSlot = true;
+          }
+          slot.retry.missCount += 1;
+          session.missCount += 1;
+        } else {
+          slot.retry.knewCount += 1;
+          session.knewCount += 1;
+        }
+
+        slot.retry.remaining = slot.retry.remaining.filter((id) => id !== word.id);
+        session.index += 1;
+
+        if (session.index >= session.queue.length || slot.retry.remaining.length === 0) {
+          session.lastTargetSlotId = slot.retry.targetSlotId || null;
+          slot.retry = null;
+        }
+
+        session.history.push({
+          wordId: word.id,
+          en: word.en,
+          ja: word.ja,
+          direction,
+          isRetry: true,
+          prevLastResult,
+          prevRetry,
+          targetSlotId,
+          createdTargetSlot,
+          addedToTargetSlot,
+          prevLastTargetSlotId
+        });
+      }
 
       saveState();
 
       session.lastAnswer = { en: word.en, ja: word.ja, direction };
-      session.index += 1;
-
       renderAnswerBanner();
       renderStudyCard(true);
 
@@ -1579,21 +1999,46 @@
     function undoSwipe() {
       if (!session || session.history.length === 0) return;
       const deck = getDeck(session.deckId);
-      if (!deck) return;
+      const slot = getSlot(deck, session.slotId);
+      if (!deck || !slot) return;
 
       const last = session.history.pop();
-      const word = deck.words.find((w) => w.id === last.wordId);
+      const word = getWord(deck, last.wordId);
       if (word) {
-        ensureWordHistory(word);
-        word.history[last.curKey] = last.prevRoundStatus;
-        if (last.createdNextRound) {
-          delete word.history[last.nextKey];
+        word.lastResult = last.prevLastResult;
+      }
+
+      if (last.addedToTargetSlot && last.targetSlotId) {
+        const tSlot = getSlot(deck, last.targetSlotId);
+        if (tSlot) {
+          tSlot.items = tSlot.items.filter((it) => it.wordId !== last.wordId);
+          if (tSlot.items.length === 0 || last.createdTargetSlot && tSlot.items.length === 0) {
+            deck.slots = deck.slots.filter((s) => s.id !== last.targetSlotId);
+          }
         }
       }
+
+      if (!last.isRetry) {
+        const item = slot.items.find((it) => it.wordId === last.wordId);
+        if (item) item.status = last.prevItemStatus;
+        slot.activeTargetSlotId = last.prevActiveTargetSlotId;
+      } else {
+        slot.retry = last.prevRetry
+          ? {
+              remaining: [...last.prevRetry.remaining],
+              targetSlotId: last.prevRetry.targetSlotId || null,
+              knewCount: last.prevRetry.knewCount || 0,
+              missCount: last.prevRetry.missCount || 0
+            }
+          : null;
+      }
+
       if (last.direction === 'left') session.knewCount -= 1;
       else session.missCount -= 1;
 
       session.index -= 1;
+      session.lastTargetSlotId = last.prevLastTargetSlotId;
+
       const prev = session.history[session.history.length - 1];
       session.lastAnswer = prev
         ? { en: prev.en, ja: prev.ja, direction: prev.direction }
@@ -1745,11 +2190,7 @@
       const name = document.getElementById('newDeckName').value.trim();
       if (!name) return;
       const parsed = parseBulkLines(document.getElementById('newDeckBulk').value);
-      const newDeck = {
-        id: uid(),
-        name,
-        words: parsed.map((p) => makeWord(p.en, p.ja))
-      };
+      const newDeck = createDeckWithWords(name, parsed.map((p) => [p.en, p.ja]));
       state.decks.push(newDeck);
       openDeckIds.add(newDeck.id);
       saveState();
@@ -1758,6 +2199,21 @@
     });
 
     // Manage Deck
+    function appendWordsToDeck(deck, pairs) {
+      if (!deck || pairs.length === 0) return;
+      let r0Slot = getRoundSlots(deck, 0)[0];
+      if (!r0Slot) {
+        r0Slot = makeSlot(0, []);
+        deck.slots.unshift(r0Slot);
+      }
+      r0Slot.retry = null;
+      for (const p of pairs) {
+        const w = makeWord(p.en, p.ja, null);
+        deck.words.push(w);
+        r0Slot.items.push({ wordId: w.id, status: 'pending' });
+      }
+    }
+
     function renderManageWords() {
       const deck = getDeck(managingDeckId);
       const list = document.getElementById('manageWordList');
@@ -1815,7 +2271,7 @@
       const en = document.getElementById('addWordEn').value.trim();
       const ja = document.getElementById('addWordJa').value.trim();
       if (!deck || !en || !ja) return;
-      deck.words.push(makeWord(en, ja));
+      appendWordsToDeck(deck, [{ en, ja }]);
       document.getElementById('addWordEn').value = '';
       document.getElementById('addWordJa').value = '';
       saveState();
@@ -1828,9 +2284,7 @@
       if (!deck) return;
       const items = parseBulkLines(document.getElementById('bulkWordsInput').value);
       if (items.length === 0) return;
-      for (const item of items) {
-        deck.words.push(makeWord(item.en, item.ja));
-      }
+      appendWordsToDeck(deck, items);
       document.getElementById('bulkWordsInput').value = '';
       saveState();
       renderManageWords();
@@ -1844,6 +2298,7 @@
       if (!deck) return;
       const wid = btn.dataset.delWord;
       deck.words = deck.words.filter((w) => w.id !== wid);
+      cleanupDeckSlots(deck);
       saveState();
       renderManageWords();
       renderHome();
@@ -1878,6 +2333,7 @@
           if (!confirm('現在のデータを上書きして復元しますか？')) return;
           state = normalizeState(parsed);
           openDeckIds.clear();
+          carouselIndexMap.clear();
           saveState();
           renderHome();
           closeModal('backupModal');
