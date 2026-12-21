@@ -214,6 +214,10 @@
       background: var(--surface-hover);
     }
 
+    .round-btn.done {
+      color: var(--muted);
+    }
+
     .round-label {
       font-size: 14px;
       font-weight: 500;
@@ -949,10 +953,116 @@
         .replace(/'/g, '&#39;');
     }
 
-    function createDefaultState() {
-      const makeWords = (pairs) =>
-        pairs.map(([en, ja]) => ({ id: uid(), en, ja, round: 0, mastered: false }));
+    function makeWord(en, ja) {
+      return {
+        id: uid(),
+        en,
+        ja,
+        history: { '0': 'pending' }
+      };
+    }
 
+    function ensureWordHistory(word) {
+      if (!word.history || typeof word.history !== 'object' || Array.isArray(word.history)) {
+        word.history = { '0': 'pending' };
+      }
+      const keys = Object.keys(word.history).filter((k) => /^\d+$/.test(k));
+      if (keys.length === 0) {
+        word.history['0'] = 'pending';
+      }
+    }
+
+    function migrateWord(w) {
+      if (w && w.history && typeof w.history === 'object' && !Array.isArray(w.history)) {
+        const cleaned = {};
+        for (const k of Object.keys(w.history)) {
+          if (/^\d+$/.test(k)) {
+            const v = w.history[k];
+            cleaned[k] = v === 'knew' || v === 'miss' ? v : 'pending';
+          }
+        }
+        if (Object.keys(cleaned).length === 0) cleaned['0'] = 'pending';
+        return {
+          id: w.id || uid(),
+          en: String(w.en || ''),
+          ja: String(w.ja || ''),
+          history: cleaned
+        };
+      }
+
+      const round = typeof w.round === 'number' && w.round >= 0 ? Math.floor(w.round) : 0;
+      const mastered = Boolean(w.mastered);
+      const history = {};
+      for (let r = 0; r < round; r += 1) {
+        history[String(r)] = 'miss';
+      }
+      history[String(round)] = mastered ? 'knew' : 'pending';
+      return {
+        id: w.id || uid(),
+        en: String(w.en || ''),
+        ja: String(w.ja || ''),
+        history
+      };
+    }
+
+    function normalizeState(parsed) {
+      const settings = parsed && parsed.settings
+        ? {
+            volume: typeof parsed.settings.volume === 'number' ? parsed.settings.volume : 0.8,
+            muted: Boolean(parsed.settings.muted)
+          }
+        : { volume: 0.8, muted: false };
+
+      const decks = Array.isArray(parsed && parsed.decks)
+        ? parsed.decks.map((d) => ({
+            id: d && d.id ? d.id : uid(),
+            name: String((d && d.name) || '無題'),
+            words: Array.isArray(d && d.words) ? d.words.map(migrateWord) : []
+          }))
+        : [];
+
+      return { settings, decks };
+    }
+
+    function getWordRounds(word) {
+      ensureWordHistory(word);
+      return Object.keys(word.history)
+        .filter((k) => /^\d+$/.test(k))
+        .map(Number)
+        .sort((a, b) => a - b);
+    }
+
+    function hasRound(word, round) {
+      ensureWordHistory(word);
+      return Object.prototype.hasOwnProperty.call(word.history, String(round));
+    }
+
+    function getRoundStatus(word, round) {
+      ensureWordHistory(word);
+      return word.history[String(round)] || 'pending';
+    }
+
+    function isWordMastered(word) {
+      const rounds = getWordRounds(word);
+      const maxRound = rounds[rounds.length - 1];
+      return getRoundStatus(word, maxRound) === 'knew';
+    }
+
+    function getWordManageStatus(word) {
+      const rounds = getWordRounds(word);
+      const maxRound = rounds[rounds.length - 1];
+      const status = getRoundStatus(word, maxRound);
+      if (status === 'knew') {
+        return maxRound === 0 ? '習得済' : `習得済（${roundLabel(maxRound)}）`;
+      }
+      return roundLabel(maxRound);
+    }
+
+    function roundLabel(round) {
+      return round === 0 ? '未学習' : `${round + 1}周目`;
+    }
+
+    function createDefaultState() {
       return {
         settings: {
           volume: 0.8,
@@ -962,38 +1072,38 @@
           {
             id: uid(),
             name: 'TOEIC 下級単語',
-            words: makeWords([
+            words: [
               ['available', '利用できる、手に入る'],
               ['schedule', '予定、スケジュール'],
               ['customer', '顧客'],
               ['confirm', '確認する'],
               ['submit', '提出する'],
               ['purchase', '購入する']
-            ])
+            ].map(([en, ja]) => makeWord(en, ja))
           },
           {
             id: uid(),
             name: 'TOEIC 上級単語',
-            words: makeWords([
+            words: [
               ['negotiate', '交渉する'],
               ['reimburse', '払い戻す、精算する'],
               ['accommodate', '収容する、要望に応じる'],
               ['expedite', '迅速に進める'],
               ['preliminary', '予備の、事前の'],
               ['stipulate', '規定する、明記する']
-            ])
+            ].map(([en, ja]) => makeWord(en, ja))
           },
           {
             id: uid(),
             name: '熟語',
-            words: makeWords([
+            words: [
               ['look forward to', '〜を楽しみに待つ'],
               ['carry out', '実行する、遂行する'],
               ['turn down', '断る、却下する'],
               ['in charge of', '〜を担当して'],
               ['comply with', '〜に従う、遵守する'],
               ['take advantage of', '〜を活用する']
-            ])
+            ].map(([en, ja]) => makeWord(en, ja))
           }
         ]
       };
@@ -1009,8 +1119,9 @@
         }
         const parsed = JSON.parse(raw);
         if (!parsed || !Array.isArray(parsed.decks)) throw new Error('invalid');
-        parsed.settings = parsed.settings || { volume: 0.8, muted: false };
-        return parsed;
+        const normalized = normalizeState(parsed);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        return normalized;
       } catch {
         return createDefaultState();
       }
@@ -1022,10 +1133,6 @@
       } catch {
         // ストレージ書き込み不可環境ではメモリ上で動作継続
       }
-    }
-
-    function roundLabel(round) {
-      return round === 0 ? '未学習' : `${round}周目で答えられなかった単語`;
     }
 
     function parseBulkLines(text) {
@@ -1124,9 +1231,12 @@
 
     volumeSlider.addEventListener('input', () => {
       const val = parseFloat(volumeSlider.value);
-      state.settings.volume = val > 0 ? val : state.settings.volume;
-      state.settings.muted = val <= 0;
-      if (val > 0) state.settings.volume = val;
+      if (val > 0) {
+        state.settings.volume = val;
+        state.settings.muted = false;
+      } else {
+        state.settings.muted = true;
+      }
       saveState();
       renderVolumeUI();
     });
@@ -1162,28 +1272,40 @@
       deckList.innerHTML = state.decks.map((deck) => {
         const isOpen = openDeckIds.has(deck.id);
         const total = deck.words.length;
-        const mastered = deck.words.filter((w) => w.mastered).length;
+        const mastered = deck.words.filter(isWordMastered).length;
 
-        const roundCounts = new Map();
+        const roundStats = new Map();
         for (const w of deck.words) {
-          if (w.mastered) continue;
-          const r = typeof w.round === 'number' ? w.round : 0;
-          roundCounts.set(r, (roundCounts.get(r) || 0) + 1);
+          const rounds = getWordRounds(w);
+          for (const r of rounds) {
+            const stat = roundStats.get(r) || { total: 0, pending: 0 };
+            stat.total += 1;
+            if (getRoundStatus(w, r) === 'pending') stat.pending += 1;
+            roundStats.set(r, stat);
+          }
         }
-        const rounds = Array.from(roundCounts.keys()).sort((a, b) => a - b);
+        const rounds = Array.from(roundStats.keys()).sort((a, b) => a - b);
 
         let bodyHtml = '';
         if (total === 0) {
           bodyHtml += '<div class="deck-empty">単語がありません</div>';
-        } else if (rounds.length === 0) {
-          bodyHtml += '<div class="deck-empty">全単語を習得済み</div>';
         } else {
-          bodyHtml += rounds.map((r) => `
-            <button class="round-btn" type="button" data-action="study" data-deck="${escapeHtml(deck.id)}" data-round="${r}">
-              <span class="round-label">${escapeHtml(roundLabel(r))}</span>
-              <span class="round-count">${roundCounts.get(r)}語</span>
-            </button>
-          `).join('');
+          bodyHtml += rounds.map((r) => {
+            const { total: rTotal, pending } = roundStats.get(r);
+            const isDone = pending === 0;
+            let countText = `${rTotal}語`;
+            if (isDone) {
+              countText = `${rTotal}語（済）`;
+            } else if (pending < rTotal) {
+              countText = `残り${pending} / ${rTotal}語`;
+            }
+            return `
+              <button class="round-btn ${isDone ? 'done' : ''}" type="button" data-action="study" data-deck="${escapeHtml(deck.id)}" data-round="${r}">
+                <span class="round-label">${escapeHtml(roundLabel(r))}</span>
+                <span class="round-count">${escapeHtml(countText)}</span>
+              </button>
+            `;
+          }).join('');
         }
 
         bodyHtml += `
@@ -1227,10 +1349,9 @@
       } else if (action === 'reset') {
         const deck = getDeck(deckId);
         if (!deck) return;
-        if (confirm(`「${deck.name}」の学習進捗をリセットして未学習に戻しますか？`)) {
+        if (confirm(`「${deck.name}」の学習進捗と2周目以降の枠をリセットして未学習に戻しますか？`)) {
           for (const w of deck.words) {
-            w.round = 0;
-            w.mastered = false;
+            w.history = { '0': 'pending' };
           }
           saveState();
           renderHome();
@@ -1294,12 +1415,17 @@
         swipeHints.style.visibility = 'hidden';
         doneCard.classList.remove('hidden');
         doneStats.textContent = `わかった ${session.knewCount}語 / わからなかった ${session.missCount}語`;
+
         const nextRound = session.round + 1;
-        const nextCount = deck
-          ? deck.words.filter((w) => !w.mastered && w.round === nextRound).length
-          : 0;
-        if (nextCount > 0) {
-          nextRoundBtn.textContent = `${roundLabel(nextRound)}へ（${nextCount}語）`;
+        const nextWords = deck ? deck.words.filter((w) => hasRound(w, nextRound)) : [];
+        const nextPending = nextWords.filter((w) => getRoundStatus(w, nextRound) === 'pending').length;
+
+        if (nextPending > 0) {
+          nextRoundBtn.textContent = `${roundLabel(nextRound)}へ（${nextPending}語）`;
+          nextRoundBtn.classList.remove('hidden');
+          nextRoundBtn.dataset.nextRound = String(nextRound);
+        } else if (nextWords.length > 0) {
+          nextRoundBtn.textContent = `${roundLabel(nextRound)}へ（${nextWords.length}語）`;
           nextRoundBtn.classList.remove('hidden');
           nextRoundBtn.dataset.nextRound = String(nextRound);
         } else {
@@ -1329,10 +1455,11 @@
     function startStudy(deckId, round) {
       const deck = getDeck(deckId);
       if (!deck) return;
-      const queue = deck.words
-        .filter((w) => !w.mastered && (typeof w.round === 'number' ? w.round : 0) === round)
-        .map((w) => w.id);
-      if (queue.length === 0) return;
+      const roundWords = deck.words.filter((w) => hasRound(w, round));
+      if (roundWords.length === 0) return;
+
+      const pendingWords = roundWords.filter((w) => getRoundStatus(w, round) === 'pending');
+      const queue = (pendingWords.length > 0 ? pendingWords : roundWords).map((w) => w.id);
 
       session = {
         deckId,
@@ -1404,23 +1531,35 @@
       ghost.style.opacity = '0';
       setTimeout(() => ghost.remove(), 260);
 
-      // Update state
+      // Update state without overwriting previous or existing rounds
+      ensureWordHistory(word);
+      const curKey = String(session.round);
+      const nextKey = String(session.round + 1);
+      const prevRoundStatus = word.history[curKey] || 'pending';
+      const hadNextRound = Object.prototype.hasOwnProperty.call(word.history, nextKey);
+
+      if (direction === 'left') {
+        word.history[curKey] = 'knew';
+        session.knewCount += 1;
+      } else {
+        word.history[curKey] = 'miss';
+        if (!hadNextRound) {
+          word.history[nextKey] = 'pending';
+        }
+        session.missCount += 1;
+      }
+
       session.history.push({
         wordId: word.id,
-        prevRound: typeof word.round === 'number' ? word.round : 0,
-        prevMastered: Boolean(word.mastered),
+        curKey,
+        prevRoundStatus,
+        nextKey,
+        createdNextRound: direction === 'right' && !hadNextRound,
         direction,
         en: word.en,
         ja: word.ja
       });
 
-      if (direction === 'left') {
-        word.mastered = true;
-        session.knewCount += 1;
-      } else {
-        word.round = session.round + 1;
-        session.missCount += 1;
-      }
       saveState();
 
       session.lastAnswer = { en: word.en, ja: word.ja, direction };
@@ -1445,8 +1584,11 @@
       const last = session.history.pop();
       const word = deck.words.find((w) => w.id === last.wordId);
       if (word) {
-        word.round = last.prevRound;
-        word.mastered = last.prevMastered;
+        ensureWordHistory(word);
+        word.history[last.curKey] = last.prevRoundStatus;
+        if (last.createdNextRound) {
+          delete word.history[last.nextKey];
+        }
       }
       if (last.direction === 'left') session.knewCount -= 1;
       else session.missCount -= 1;
@@ -1606,7 +1748,7 @@
       const newDeck = {
         id: uid(),
         name,
-        words: parsed.map((p) => ({ id: uid(), en: p.en, ja: p.ja, round: 0, mastered: false }))
+        words: parsed.map((p) => makeWord(p.en, p.ja))
       };
       state.decks.push(newDeck);
       openDeckIds.add(newDeck.id);
@@ -1629,7 +1771,7 @@
       }
 
       list.innerHTML = deck.words.map((w) => {
-        const status = w.mastered ? '習得済' : (w.round === 0 ? '未学習' : `${w.round}周目NG`);
+        const status = getWordManageStatus(w);
         return `
           <div class="word-item">
             <div class="word-item-main">
@@ -1673,7 +1815,7 @@
       const en = document.getElementById('addWordEn').value.trim();
       const ja = document.getElementById('addWordJa').value.trim();
       if (!deck || !en || !ja) return;
-      deck.words.push({ id: uid(), en, ja, round: 0, mastered: false });
+      deck.words.push(makeWord(en, ja));
       document.getElementById('addWordEn').value = '';
       document.getElementById('addWordJa').value = '';
       saveState();
@@ -1687,7 +1829,7 @@
       const items = parseBulkLines(document.getElementById('bulkWordsInput').value);
       if (items.length === 0) return;
       for (const item of items) {
-        deck.words.push({ id: uid(), en: item.en, ja: item.ja, round: 0, mastered: false });
+        deck.words.push(makeWord(item.en, item.ja));
       }
       document.getElementById('bulkWordsInput').value = '';
       saveState();
@@ -1734,10 +1876,7 @@
           const parsed = JSON.parse(String(reader.result));
           if (!parsed || !Array.isArray(parsed.decks)) throw new Error('invalid');
           if (!confirm('現在のデータを上書きして復元しますか？')) return;
-          state = {
-            settings: parsed.settings || { volume: 0.8, muted: false },
-            decks: parsed.decks
-          };
+          state = normalizeState(parsed);
           openDeckIds.clear();
           saveState();
           renderHome();
