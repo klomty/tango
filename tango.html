@@ -1006,7 +1006,10 @@
 
   <script>
     const STORAGE_KEY = 'vocab_flashcard_v1';
-
+const BACKUP_KEY = STORAGE_KEY + '_before_migration';
+const BROKEN_KEY = STORAGE_KEY + '_broken';
+let loadError = false;
+let brokenRaw = null;
     function uid() {
       return Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
     }
@@ -1300,31 +1303,53 @@
       };
     }
 
-    function loadState() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) {
-          const initial = createDefaultState();
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
-          return initial;
-        }
-        const parsed = JSON.parse(raw);
-        if (!parsed || !Array.isArray(parsed.decks)) throw new Error('invalid');
-        const normalized = normalizeState(parsed);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-        return normalized;
-      } catch {
-        return createDefaultState();
-      }
+function loadState() {
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+    if (raw === null) return createDefaultState();
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.decks)) throw new Error('invalid');
+    // 旧形式なら変換前の生データを退避（退避に失敗したらロック）
+    if (parsed.decks.some((d) => !d || !Array.isArray(d.slots))) {
+      localStorage.setItem(BACKUP_KEY, raw);
     }
+    return normalizeState(parsed);
+  } catch (e) {
+    console.error(e);
+    loadError = true;
+    brokenRaw = raw;
+    return { settings: { volume: 0.8, muted: false }, decks: [] };
+  }
+}
 
-    function saveState() {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch {
-        // ストレージ書き込み不可環境ではメモリ上で動作継続
-      }
-    }
+function saveState() {
+  if (loadError) return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    alert('保存できませんでした。「データ」からJSONを書き出してください。');
+  }
+}
+
+function downloadText(text, filename) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function shuffle(arr) {
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
     function parseBulkLines(text) {
       const results = [];
@@ -1522,7 +1547,20 @@
       }
     });
 
-    function renderHome() {
+    function renderHome() {document.getElementById('openAddDeckBtn').classList.toggle('hidden', loadError);
+document.getElementById('exportBtn').classList.toggle('hidden', loadError);
+if (loadError) {
+  deckList.innerHTML = `
+    <div class="deck-empty">
+      データの読み込みに失敗しました。元データを守るため保存を停止しています。<br>
+      「データ」からJSONの復元ができます。
+    </div>
+    ${brokenRaw !== null ? '<button class="btn" id="exportRawBtn" type="button">元データを書き出す</button>' : ''}
+  `;
+  const rawBtn = document.getElementById('exportRawBtn');
+  if (rawBtn) rawBtn.onclick = () => downloadText(brokenRaw, 'vocab-raw.json');
+  return;
+}
       if (state.decks.length === 0) {
         deckList.innerHTML = '<div class="deck-empty">ファイルがありません。右上の「+ ファイル」から追加してください。</div>';
         return;
@@ -1789,6 +1827,7 @@
       }
 
       if (queue.length === 0) return;
+      shuffle(queue);
 
       session = {
         deckId,
@@ -2331,7 +2370,16 @@
           const parsed = JSON.parse(String(reader.result));
           if (!parsed || !Array.isArray(parsed.decks)) throw new Error('invalid');
           if (!confirm('現在のデータを上書きして復元しますか？')) return;
-          state = normalizeState(parsed);
+          const restored = normalizeState(parsed);
+if (loadError && brokenRaw !== null) {
+  try {
+    localStorage.setItem(BROKEN_KEY, brokenRaw);
+  } catch {
+    if (!confirm('元データを退避できません。上書きしますか？')) return;
+  }
+}
+loadError = false;
+state = restored;
           openDeckIds.clear();
           carouselIndexMap.clear();
           saveState();
