@@ -568,11 +568,14 @@
       border: 1px solid var(--ok-border);
     }
 
-    .peek-right-text {
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--ok);
-    }
+.peek-right-text {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ok);
+  line-height: 1.35;
+  word-break: break-word;
+  max-width: 100%;
+}
 
     .word-card {
       position: absolute;
@@ -893,8 +896,8 @@
           <div class="peek-left-text" id="peekLeftText"></div>
         </div>
         <div class="peek-layer peek-right" id="peekRight">
-          <div class="peek-right-text">わかった</div>
-        </div>
+  <div class="peek-right-text" id="peekRightText"></div>
+</div>
 
         <div class="word-card" id="activeCard">
           <div class="word-text" id="wordText"></div>
@@ -1399,6 +1402,7 @@ function shuffle(arr) {
     const peekLeft = document.getElementById('peekLeft');
     const peekLeftText = document.getElementById('peekLeftText');
     const peekRight = document.getElementById('peekRight');
+    const peekRightText = document.getElementById('peekRightText');
     const doneCard = document.getElementById('doneCard');
     const doneStats = document.getElementById('doneStats');
     const nextRoundBtn = document.getElementById('nextRoundBtn');
@@ -1788,6 +1792,7 @@ if (loadError) {
       if (!word) return;
       wordText.textContent = word.en;
       peekLeftText.textContent = word.ja;
+      peekRightText.textContent = word.ja;
 
       if (shouldAnimateText) {
         wordText.classList.remove('pop');
